@@ -1473,3 +1473,47 @@ fn the_wheel_scrolls_during_a_tool_drag_and_the_drag_follows_the_new_view() {
     assert!((last - before.to_doc(next)).hypot() > 1.0, "not through the view before the wheel");
     fixture.release_at(next);
 }
+
+/// The views a canvas showed before and after the frames of `input` over its middle, under `options`.
+fn views_around(options: NavigationOptions, input: &dyn Fn(Pos2) -> Vec<Vec<egui::Event>>) -> (CanvasView, CanvasView) {
+    let start = CanvasView::new(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0)), Point::new(2000.0, 2000.0), 1.0);
+    let view = Rc::new(Cell::new(start));
+    let shown = Rc::clone(&view);
+    let mut fixture = Fixture::new(move |ui| {
+        let mut given = shown.get();
+        given.rect = ui.available_rect_before_wrap();
+        let canvas = Canvas::new("Document").document(Size::new(4000.0, 4000.0)).navigation(options).view(given).show(ui, |_, _| {});
+        shown.set(canvas.output.view.unwrap_or(given));
+    });
+    fixture.settle();
+    let middle = view.get().rect.center();
+    fixture.frame(vec![pointer::moved(middle)]);
+    let before = view.get();
+    for events in input(middle) {
+        fixture.frame(events);
+    }
+    (before, view.get())
+}
+
+/// Two fingers on a touch screen moving together drag the content with them, also while they spread a little; only
+/// with Enable Gestures.
+#[trial]
+fn two_fingers_moving_together_pan_the_view_and_follow_a_pinch() {
+    let shift = Vec2::new(30.0, 20.0);
+    let half = Vec2::new(50.0, 0.0);
+    for (spread, gestures) in [(half, true), (Vec2::new(55.0, 0.0), true), (half, false)] {
+        let gesture = |at: Pos2| {
+            vec![fingers(TouchPhase::Start, at, half), fingers(TouchPhase::Move, at + shift, spread), fingers(TouchPhase::End, at + shift, spread)]
+        };
+        let (before, after) = views_around(navigation(true, gestures, false), &gesture);
+        let zoomed = after.zoom / before.zoom;
+        let moved = after.to_screen(before.center) - before.to_screen(before.center);
+        let case = format!("spread {spread:?}, gestures {gestures}");
+        if gestures {
+            assert!((moved - shift).length() < 1.0 + (spread.x - half.x) * 2.0, "{case}: the content follows the fingers: {moved:?}");
+            assert_eq!(zoomed > 1.0001, spread != half, "{case}: zooms only when the fingers spread: {zoomed}");
+        } else {
+            assert!(moved.length() < 0.5 && (zoomed - 1.0).abs() < 1e-6, "{case}: nothing moves: {moved:?} {zoomed}");
+        }
+    }
+}

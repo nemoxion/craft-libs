@@ -157,6 +157,8 @@ pub enum PressCancel {
     Removed,
     /// The host ended what the press acted on (`primitives::cancel_press_of`).
     Host,
+    /// A second finger landed while a press was open.
+    Gesture,
 }
 
 /// One part's press state in one pass.

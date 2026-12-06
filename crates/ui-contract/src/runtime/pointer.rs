@@ -89,6 +89,8 @@ pub struct PassPointer {
     pub focus_lost: bool,
     /// Whether the real pointer moved or entered, or its modifiers changed, in the pass.
     pub stirred: bool,
+    /// A second finger landed in the pass while another was down: a press open now is a gesture's.
+    pub gesture: bool,
 }
 
 #[derive(Default)]
@@ -98,6 +100,8 @@ pub(crate) struct Memory {
     press_targets: PressTargets,
     /// A cancel a service requested for the running pass.
     requested: Option<(u64, PressCancel)>,
+    /// Two or more fingers were down in the latest pass that read the pointer.
+    touching: bool,
     /// Whether any arena of the viewport holds an open press; sensing registers it, as the layer above.
     press_probe: Option<fn(&Context) -> bool>,
     /// The arena roots whose members the next pass resolves without (`withhold_members`), with the pass that asked.
@@ -178,7 +182,11 @@ pub(crate) fn begin(ctx: &Context, hit: HitSizes, latched: craft_keymap::Mods) {
     let hits = input::hit_targets(ctx);
     let other_pressed =
         read.events.iter().any(|event| matches!(event, PointerEvent::Pressed { button: PointerButton::Middle | PointerButton::Secondary, .. }));
-    let (events, targets) = PerViewport::<Memory>::with(ctx, viewport, |memory| {
+    let (events, targets, gesture) = PerViewport::<Memory>::with(ctx, viewport, |memory| {
+        // egui reports a multi-touch while two or more fingers are down; the pass it starts in is the landing.
+        let touching = read.multi_touch.is_some();
+        let gesture = touching && !memory.touching;
+        memory.touching = touching;
         let mut events = read.events.clone();
         for event in &mut events {
             if let PointerEvent::Pressed { button: PointerButton::Primary, pos, time, clicks, .. } = event {
@@ -190,7 +198,7 @@ pub(crate) fn begin(ctx: &Context, hit: HitSizes, latched: craft_keymap::Mods) {
         if read.primary_pressed || other_pressed {
             memory.press_targets = PressTargets { click: hits.0, drag: hits.1 };
         }
-        (events, memory.press_targets)
+        (events, memory.press_targets, gesture)
     });
     let press = events.iter().rev().find_map(|event| match event {
         PointerEvent::Pressed { button, pos, time, clicks, .. } => Some(PressStart::new(*pos, *button, *time, *clicks)),
@@ -224,6 +232,7 @@ pub(crate) fn begin(ctx: &Context, hit: HitSizes, latched: craft_keymap::Mods) {
         press_targets: targets,
         focus_lost: read.focus_lost,
         stirred: read.stirred,
+        gesture,
     };
     let hover_at = pass_pointer.hover;
     // The pointer and the modifiers are tracked inputs: their generations move when the held facts change or the pass
@@ -424,7 +433,9 @@ pub(crate) fn cancel_of_pass(ctx: &Context) -> Option<PressCancel> {
     let viewport = pass::current_viewport(ctx);
     let pass_nr = pass::pass_nr(ctx, viewport);
     let requested = PerViewport::<Memory>::with(ctx, viewport, |memory| memory.requested.filter(|(nr, _)| *nr == pass_nr).map(|(_, reason)| reason));
-    requested.or_else(|| with_pass_raw(ctx, |pointer| pointer.focus_lost).then_some(PressCancel::FocusLost))
+    requested
+        .or_else(|| with_pass_raw(ctx, |pointer| pointer.focus_lost).then_some(PressCancel::FocusLost))
+        .or_else(|| with_pass_raw(ctx, |pointer| pointer.gesture).then_some(PressCancel::Gesture))
 }
 
 /// Writes `shapes` of the arena rooted at `root`, shown through `clip` (layer space), into the running pass's shape

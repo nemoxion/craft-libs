@@ -448,3 +448,36 @@ fn a_canvas_asks_for_the_layer_bounds_only_when_fit_layers_runs() {
     fixture.idle(3);
     assert_eq!(asked.get(), once, "later passes ask no more");
 }
+
+/// One finger of a touch screen, `id`, in `phase` at `pos`.
+fn finger(id: u64, phase: egui::TouchPhase, pos: Pos2) -> Event {
+    Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None }
+}
+
+/// A finger drags the Hand; a second finger landing ends the drag, and spreading the two zooms the view, where the drag
+/// put the view back each pass before.
+#[trial]
+fn a_second_finger_ends_the_hand_drag_and_the_pinch_zooms() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut rig = Rig::new(HandTool::new(options(|o| o.flick_panning = false)), plain);
+    let c = rig.centre();
+    let one = c - egui::vec2(60.0, 0.0);
+    rig.tick(FRAME, vec![pointer::moved(one), finger(0, Start, one)]);
+    rig.fixture.frame_held(vec![pointer::press(one)]);
+    let start = rig.view();
+    let dragged = one + egui::vec2(0.0, 40.0);
+    rig.tick(FRAME, vec![pointer::moved(dragged), finger(0, Move, dragged)]);
+    assert!(rig.view().center != start.center, "one finger drags the view");
+    let other = dragged + egui::vec2(120.0, 0.0);
+    rig.tick(FRAME, vec![finger(1, Start, other), finger(0, Move, dragged)]);
+    let before = rig.view();
+    for step in 1..=10 {
+        let out = egui::vec2(6.0 * step as f32, 0.0);
+        rig.tick(FRAME, vec![pointer::moved(dragged - out), finger(0, Move, dragged - out), finger(1, Move, other + out)]);
+    }
+    let out = egui::vec2(60.0, 0.0);
+    rig.tick(FRAME, vec![finger(0, End, dragged - out), finger(1, End, other + out), pointer::release(dragged - out)]);
+    rig.tick(FRAME, Vec::new());
+    let after = rig.view();
+    assert!(after.zoom > before.zoom * 1.5, "spreading the fingers zooms in: {} -> {}", before.zoom, after.zoom);
+}

@@ -44,6 +44,8 @@ pub struct WheelInput {
     pub rotation: f32,
     /// The twist of a two-finger touch, in radians.
     pub touch_rotation: f32,
+    /// Two fingers' movement, in points.
+    pub touch_pan: Vec2,
 }
 
 impl WheelInput {
@@ -61,6 +63,7 @@ impl WheelInput {
             touch_zoom: wheel.touch_zoom,
             rotation: wheel.rotation,
             touch_rotation: wheel.touch_rotation,
+            touch_pan: wheel.touch_pan,
         }
     }
 
@@ -141,6 +144,11 @@ impl WheelNavigation {
         if options.pinch_zooms && pinch {
             self.residual = 0.0;
             return Some(WheelAction::Zoom(f64::from(factor)));
+        }
+        // Two fingers moving together pan before any modifier rule reads the pass; the content follows them.
+        if options.touch_gestures && input.touch_pan != Vec2::ZERO && input.touch_pan.is_finite() {
+            self.residual = 0.0;
+            return Some(WheelAction::Pan(input.touch_pan));
         }
         let scroll_finite = input.scroll.x.is_finite() && input.scroll.y.is_finite();
         let plain = !input.mods.cmd && !input.mods.ctrl;

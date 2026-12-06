@@ -916,6 +916,8 @@ fn cancel_reason(reason: PressCancel) -> CancelReason {
         PressCancel::FocusLost => CancelReason::Blur,
         PressCancel::Disabled => CancelReason::Dismissed,
         PressCancel::Host => CancelReason::HostChanged,
+        // A second finger landing on the canvas dismisses the gesture.
+        PressCancel::Gesture => CancelReason::Dismissed,
         _ => CancelReason::Removed,
     }
 }

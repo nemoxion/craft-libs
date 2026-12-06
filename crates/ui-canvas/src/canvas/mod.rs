@@ -639,6 +639,16 @@ impl<'a> Canvas<'a> {
                     }
                 }
             }
+            // A touch-screen pinch whose fingers also move zooms (above) and then follows them. A pure two-finger pan
+            // already moved the view as the action.
+            if matches!(action, WheelAction::Zoom(_))
+                && self.navigation.touch_gestures
+                && wheel.touch_pan != Vec2::ZERO
+                && wheel.touch_pan.is_finite()
+            {
+                pan(view, wheel.touch_pan);
+                read.jumped = true;
+            }
         }
         // A trackpad rotation or a twist of two fingers turns the view; a mirrored view turns the other way.
         if let Some(degrees) = WheelNavigation::rotation(&WheelInput::of(wheel, line, os), &self.navigation) {
