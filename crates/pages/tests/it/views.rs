@@ -526,8 +526,11 @@ fn rig_config(
         let mut now = kept.borrow().clone();
         let offset = now.offset;
         let keep = held.borrow().clone();
-        let page_view =
-            PageView::new("Pages", &source, &mut now, PAPER).options(LayoutOptions::ACROBAT).navigation(navigation).keep(&keep).turn_per_line_event(true);
+        let page_view = PageView::new("Pages", &source, &mut now, PAPER)
+            .options(LayoutOptions::ACROBAT)
+            .navigation(navigation)
+            .keep(&keep)
+            .turn_per_line_event(true);
         let shown = if host_passthrough {
             let rect = egui::Rect::from_min_size(ui.max_rect().min + vec2(276.0, 68.0), vec2(998.0, 832.0));
             page_view.show_at_with(
@@ -2967,4 +2970,57 @@ fn full_screen_shows_no_scroll_bars() {
     };
     assert!(bars(false), "the view shows its scroll bars by default");
     assert!(!bars(true), "full screen shows none");
+}
+
+/// The page view after two touch fingers 100 points apart move from `at - pan` to `at`, their half span growing from
+/// 50 to `half`: the zoom and the offset before and after, under default gestures.
+fn two_fingers_over_pages(pan: egui::Vec2, half: f32) -> ((f64, (f64, f64)), (f64, (f64, f64))) {
+    let start = state_with(|s| {
+        s.fit = Fit::None;
+        s.zoom = 1.0;
+        s.offset = (700.0, 200.0);
+    });
+    let mut navigation = NavigationOptions::default();
+    navigation.touch_gestures = true;
+    navigation.pinch_zooms = true;
+    navigation.animated_zoom = false;
+    let Rig { mut fixture, state, out, .. } = rig_over(UnequalPages(DemoPages::new(2)), start, navigation, true);
+    let at = out.borrow().view.center();
+    // egui starts a touch gesture with the preceding frame's pointer position.
+    fixture.frame(vec![pointer::moved(at)]);
+    let fingers = |phase, center: egui::Pos2, half: f32| {
+        let span = vec2(half, 0.0);
+        [(0, center - span), (1, center + span)]
+            .map(|(id, pos)| egui::Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None })
+            .into()
+    };
+    let before = (state.borrow().zoom, state.borrow().offset);
+    fixture.frame(fingers(egui::TouchPhase::Start, at - pan, 50.0));
+    fixture.frame(fingers(egui::TouchPhase::Move, at, half));
+    fixture.frame(fingers(egui::TouchPhase::End, at, half));
+    let after = (state.borrow().zoom, state.borrow().offset);
+    fixture.idle(4);
+    let idle = state.borrow().offset;
+    assert!((idle.0 - after.1.0).abs() < 0.1 && (idle.1 - after.1.1).abs() < 0.1, "idle frames must not reapply the pan");
+    (before, after)
+}
+
+#[trial]
+fn a_pinch_with_two_finger_translation_pans_the_zoomed_page_once() {
+    let pan = vec2(30.0, -24.0);
+    let (_, (plain_zoom, plain)) = two_fingers_over_pages(egui::Vec2::ZERO, 55.0);
+    let ((before, _), (mixed_zoom, mixed)) = two_fingers_over_pages(pan, 55.0);
+    assert!(mixed_zoom > before, "the fingers changed zoom");
+    assert!((plain_zoom - mixed_zoom).abs() < 1e-9, "the two samples have the same pinch");
+    assert!((plain.0 - mixed.0 - f64::from(pan.x)).abs() < 0.1, "horizontal pan: {plain:?} vs {mixed:?}");
+    assert!((plain.1 - mixed.1 - f64::from(pan.y)).abs() < 0.1, "vertical pan: {plain:?} vs {mixed:?}");
+}
+
+#[trial]
+fn two_fingers_moving_together_scroll_the_pages_without_zooming() {
+    let pan = vec2(30.0, -24.0);
+    let ((zoom, offset), (after_zoom, after)) = two_fingers_over_pages(pan, 50.0);
+    assert!((after_zoom - zoom).abs() < 1e-9, "no zoom: {zoom} -> {after_zoom}");
+    assert!((offset.0 - after.0 - f64::from(pan.x)).abs() < 0.5, "horizontal: {offset:?} -> {after:?}");
+    assert!((offset.1 - after.1 - f64::from(pan.y)).abs() < 0.5, "vertical: {offset:?} -> {after:?}");
 }

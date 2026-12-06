@@ -42,6 +42,7 @@ pub struct CanvasSpace {
     picture: Option<PaintSlot>,
     wheel: Option<craft_behavior::Wheel>,
     zoom_anchor: Option<Pos2>,
+    pinch_pan: Vec2,
 }
 
 impl CanvasSpace {
@@ -64,6 +65,7 @@ impl CanvasSpace {
             picture: None,
             wheel: None,
             zoom_anchor: None,
+            pinch_pan: Vec2::ZERO,
         }
     }
 
@@ -239,6 +241,19 @@ impl CanvasSpace {
     #[must_use]
     pub fn with_zoom_anchor(mut self, anchor: Option<Pos2>) -> Self {
         self.zoom_anchor = anchor;
+        self
+    }
+
+    /// How far the fingers moved the view after this pass's pinch zoom, in screen points; zero for none. A body that
+    /// rebuilds its layout about [`zoom_anchor`](Self::zoom_anchor) adds it as a scroll.
+    pub fn pinch_pan(&self) -> Vec2 {
+        self.pinch_pan
+    }
+
+    /// This space with the fingers' pan of this pass's pinch ([`pinch_pan`](Self::pinch_pan)).
+    #[must_use]
+    pub fn with_pinch_pan(mut self, pan: Vec2) -> Self {
+        self.pinch_pan = pan;
         self
     }
 

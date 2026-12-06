@@ -305,6 +305,8 @@ struct Settled {
     swallowing: bool,
     /// The screen point a wheel or pinch zoom of this pass kept still ([`CanvasSpace::zoom_anchor`]).
     zoom_anchor: Option<Pos2>,
+    /// The fingers' pan that followed this pass's pinch zoom ([`CanvasSpace::pinch_pan`]).
+    pinch_pan: Vec2,
 }
 
 impl<'a> Canvas<'a> {
@@ -466,6 +468,7 @@ impl<'a> Canvas<'a> {
         let mut line_pan = Vec2::ZERO;
         // The screen point a wheel or pinch zoom of this pass kept still, before the clamp below can move the centre.
         let mut zoom_anchor = None;
+        let mut pinch_pan = Vec2::ZERO;
         let wheel = cx.take_wheel();
         let wheeled = wheel.is_some();
         if let Some(wheel) = &wheel {
@@ -473,6 +476,7 @@ impl<'a> Canvas<'a> {
             line_pan = read.line_pan;
             jumped |= read.jumped;
             zoom_anchor = read.zoom_anchor.or(zoom_anchor);
+            pinch_pan = read.pinch_pan;
             halt |= read.zoomed;
         }
         let paid = pay_wheel_zoom(&ctx, &mut motion, &mut view, size, pixels_per_point, now);
@@ -563,6 +567,7 @@ impl<'a> Canvas<'a> {
             // A view command's zoom keeps its own point (the centre), not the wheel's.
             if next.zoom != view.zoom {
                 zoom_anchor = None;
+                pinch_pan = Vec2::ZERO;
             }
             view = next;
             halt = true;
@@ -606,7 +611,7 @@ impl<'a> Canvas<'a> {
         let easing = motion.animation.running();
         let mark = motion.autoscroll.mark();
         motion.restore(&ctx, id);
-        Settled { target, shown, easing, keys, wheel, auto_scrolling, mark, swallowing, zoom_anchor }
+        Settled { target, shown, easing, keys, wheel, auto_scrolling, mark, swallowing, zoom_anchor, pinch_pan }
     }
 
     /// One pass's wheel on `view`: a pan the eased wheel pays out later, or a pan, zoom or turn applied now, and the
@@ -648,6 +653,7 @@ impl<'a> Canvas<'a> {
             {
                 pan(view, wheel.touch_pan);
                 read.jumped = true;
+                read.pinch_pan = wheel.touch_pan;
             }
         }
         // A trackpad rotation or a twist of two fingers turns the view; a mirrored view turns the other way.
@@ -757,11 +763,14 @@ impl<'a> Canvas<'a> {
 
     /// The space the body and the tool see in this pass; `caps_lock` is whether Caps Lock is on in it.
     fn space(&self, id: egui::Id, pixels_per_point: f32, background: BackgroundPress, caps_lock: bool) -> Option<CanvasSpace> {
-        let (shown, target, easing, keys, wheel, zoom_anchor) = match self.settled {
-            Some(settled) => (settled.shown, settled.target, settled.easing, settled.keys, settled.wheel, settled.zoom_anchor),
-            None => (self.given?, self.given?, false, BodyKeys::default(), None, None),
+        let (shown, target, easing, keys, wheel, zoom_anchor, pinch_pan) = match self.settled {
+            Some(settled) => (settled.shown, settled.target, settled.easing, settled.keys, settled.wheel, settled.zoom_anchor, settled.pinch_pan),
+            None => (self.given?, self.given?, false, BodyKeys::default(), None, None, Vec2::ZERO),
         };
-        let mut space = CanvasSpace::new(target, pixels_per_point).with_follows_pointer(self.follows_pointer).with_zoom_anchor(zoom_anchor);
+        let mut space = CanvasSpace::new(target, pixels_per_point)
+            .with_follows_pointer(self.follows_pointer)
+            .with_zoom_anchor(zoom_anchor)
+            .with_pinch_pan(pinch_pan);
         space.set_view(target);
         if easing {
             space.ease_through(shown);
@@ -1154,6 +1163,8 @@ struct WheelRead {
     jumped: bool,
     /// The screen point a zoom kept still.
     zoom_anchor: Option<Pos2>,
+    /// The fingers' pan applied after a pinch's zoom.
+    pinch_pan: Vec2,
     /// Whether the wheel zoomed or turned the view.
     zoomed: bool,
 }
